@@ -1,6 +1,6 @@
 # API 参考
 
-> 状态：当前｜维护者：后端团队｜最后核验：2026-07-16｜代码基线：`main@6958ac3`｜事实源：`apps/api/src/app.ts`、当前 `*.routes.ts`、Zod schema 与 `openapi-current.ts`
+> 状态：当前｜维护者：后端团队｜最后核验：2026-07-16｜代码基线：`main@6958ac3`｜事实源：`api-server/src/app.ts`、当前 `*.routes.ts`、Zod schema 与 `openapi-current.ts`
 
 ## 1. 通用契约
 
@@ -99,6 +99,8 @@
 - 重连通过 `Last-Event-ID` 补发持久事件。
 - 只暴露当前模式和产品状态允许的事件，不发送回答或内部推理全文。
 - 游标无法继续时客户端应重新获取 workspace。
+
+`agent.message_completed` 根据 `role` 区分。两种角色均包含 `id`、`roleId`、`createdAt` 和 `interrupted`。只有 `assistant` 携带 `content`，用户回答通过已鉴权工作台投影读取。旧事件重放同样遵守此规则。
 
 ### 4.2 语音 WebSocket
 
