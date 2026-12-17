@@ -233,25 +233,16 @@ export type AgentStrategyView = {
   /** 是否实际应用绑定 Brain 的引用。 */ brainApplied: boolean;
 };
 
-/** SSE 中展示的最小 Agent 消息。 */
+/** 消息事件只引用业务消息，播报所需正文仅允许面试官携带。 */
 export type AgentMessageView = {
-  /** 消息标识。 */
-  id: string;
-  /** 消息发送方。 */
-  role: "user" | "assistant";
-  /** 已完成的消息文本。 */
-  content: string;
-  /** 消息所属面试官角色。 */
-  roleId: RoleId;
-  /** ISO 8601 创建时间。 */
-  createdAt: string;
-  /** 消息是否在生成或播放过程中被打断。 */
-  interrupted: boolean;
-  /** 本轮追问类型；broad_opening / keyword_deep_dive / stress_test */
-  roundType?: string;
-  /** 本轮提取的技术关键词 */
-  keywords?: string[];
-};
+  /** 业务消息标识。 */ id: string;
+  /** 所属面试官角色。 */ roleId: RoleId;
+  /** 业务消息创建时间。 */ createdAt: string;
+  /** 生成或播放是否被打断。 */ interrupted: boolean;
+} & (
+  | { /** 回答仅从受权业务投影读取。 */ role: "user" }
+  | { /** 面试官消息用于字幕及播报。 */ role: "assistant"; /** 播报文本。 */ content: string }
+);
 
 /** SSE 中首题或后续题目准备完成后的只读视图。 */
 export type AgentQuestionView = {

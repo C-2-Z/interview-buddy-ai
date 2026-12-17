@@ -77,6 +77,8 @@ class MemoryInterviewAgentRepository implements InterviewAgentRepository {
   inputCommitCount = 0;
   /** 已 receipt 的 inputId 与消息 UUID。 */
   readonly acceptedInputs = new Map<string, string>();
+  /** 独立模拟 interview_messages，事件缺失时仍可从业务表加载回答。 */
+  readonly answers = new Map<string, string>();
   /** 当前题目追问次数。 */
   private followUpCount = 0;
   /** 当前会话投影。 */
@@ -290,13 +292,13 @@ class MemoryInterviewAgentRepository implements InterviewAgentRepository {
     const messageId = randomUUID();
     const sequence = this.projection.eventCursor + 1;
     this.acceptedInputs.set(input.inputId, messageId);
+    this.answers.set(messageId, input.content);
     this.events.push({
       sequence,
       type: "agent.message_completed",
       data: {
         id: messageId,
         role: "user",
-        content: input.content,
         roleId: this.projection.currentRole,
         createdAt: CREATED_AT,
         interrupted: false,
@@ -319,21 +321,16 @@ class MemoryInterviewAgentRepository implements InterviewAgentRepository {
   async loadInput(sessionId: string, inputId: string) {
     if (sessionId !== SESSION_ID) throw new Error("session mismatch");
     const messageId = this.acceptedInputs.get(inputId);
-    const event = this.events.find(
-      (candidate) =>
-        candidate.type === "agent.message_completed" && candidate.data.id === messageId,
-    );
-    if (!messageId || event?.type !== "agent.message_completed") {
-      throw new Error("missing input");
-    }
+    const content = messageId && this.answers.get(messageId);
+    if (!messageId || !content) throw new Error("missing input");
     return {
       inputId,
       messageId,
       questionId: this.getCurrentQuestionId(),
       question: "测试题目",
-      content: event.data.content,
+      content,
       source: "text" as const,
-      createdAt: event.data.createdAt,
+      createdAt: CREATED_AT,
     };
   }
 
@@ -813,7 +810,7 @@ test("answer content never enters state or any MemorySaver checkpoint", async ()
 });
 
 test("Phase 3 persists the candidate message before resuming by inputId", async () => {
-  const answerContent = "这段正文只能存在于业务消息和事件中";
+  const answerContent = "这段正文只能存在于业务消息中";
   const harness = createHarness(ENABLED_RUNTIME, true);
   await harness.service.createSession(CREATE_INPUT);
   await waitForPhase(harness.service, SESSION_ID);
@@ -824,12 +821,8 @@ test("Phase 3 persists the candidate message before resuming by inputId", async 
   });
 
   assert.equal(harness.repository.acceptedInputs.has("durable-answer-1"), true);
-  assert.equal(
-    harness.repository.events.some(
-      (event) => event.type === "agent.message_completed" && event.data.content === answerContent,
-    ),
-    true,
-  );
+  assert.equal(JSON.stringify(harness.repository.events).includes(answerContent), false);
+  assert.equal((await harness.repository.loadInput(SESSION_ID, "durable-answer-1")).content, answerContent);
   assert.equal(result.snapshot.eventCursor, 8);
   const checkpoints: string[] = [];
   for await (const tuple of harness.checkpointer.list(createAgentGraphConfig(SESSION_ID))) {

@@ -449,6 +449,21 @@ test("getOwnedSessionProjection returns the safe restore projection", async () =
   assert.equal(selectedColumns.includes("resume_text"), false);
 });
 
+/** 历史含正文事件和新引用事件均只能重放业务引用。 */
+test("candidate event replay removes old answer text and preserves interviewer speech", async () => {
+  const db = new FakeAgentDatabaseClient();
+  const reference = { id: "message-1", roleId: "general", createdAt: CREATED_AT, interrupted: false };
+  const user = { ...reference, role: "user" };
+  const assistant = { ...reference, role: "assistant", content: "请继续" };
+  db.enqueueTableData("agent_events", [{ ...user, content: "合成回答" }, user, assistant].map(
+    (payload, index) => ({
+      sequence: index + 1, type: "agent.message_completed", payload, created_at: CREATED_AT,
+    }),
+  ));
+  const events = await new SupabaseInterviewAgentRepository(db).listEventsAfter(SESSION_ID, 0, 10);
+  assert.deepEqual(events.map((event) => event.data), [user, user, assistant]);
+});
+
 /** 验证数据库顺序不可信时 Repository 仍按 sequence 升序返回一页事件。 */
 test("listEventsAfter applies cursor pagination and returns sequence order", async () => {
   const database = new FakeAgentDatabaseClient();

@@ -462,16 +462,19 @@ const QuestionReadyDataSchema = z
     source: z.enum(["bank", "model"]),
   })
   .strict();
-const MessageCompletedDataSchema = z
-  .object({
-    id: z.string().trim().min(1).max(200),
-    role: z.enum(["user", "assistant"]),
+const MessageReferenceSchema = z.object({
+  id: z.string().trim().min(1).max(200),
+  roleId: RoleIdSchema,
+  createdAt: IsoTimestampSchema,
+  interrupted: z.boolean(),
+});
+const MessageCompletedDataSchema = z.discriminatedUnion("role", [
+  MessageReferenceSchema.extend({ role: z.literal("user") }).strict(),
+  MessageReferenceSchema.extend({
+    role: z.literal("assistant"),
     content: z.string().max(100_000),
-    roleId: RoleIdSchema,
-    createdAt: IsoTimestampSchema,
-    interrupted: z.boolean(),
-  })
-  .strict();
+  }).strict(),
+]);
 const ScoreCompletedDataSchema = z.object({
   questionId: SessionIdSchema,
   overallScore: z.number().int().min(0).max(100),
@@ -892,6 +895,8 @@ function parseEventRow(value: unknown): AgentEvent {
         createdAt,
       };
     case "agent.message_completed":
+      // 历史行可能含回答。仅在读取克隆上移除正文，新事件写入仍按严格结构拒绝。
+      if (safePayload.role === "user") delete safePayload.content;
       return {
         sequence: row.sequence,
         type: row.type,

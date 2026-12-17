@@ -226,7 +226,7 @@ async function attachAgentVoiceSession(
           `接下来由${ROLE_LABELS[event.data.roleId]}继续面试。`,
           `${sourceTurnId}:role:${event.sequence}`,
         );
-      } else if (event.type === "agent.message_completed") {
+      } else if (event.type === "agent.message_completed" && event.data.role === "assistant") {
         await speak(event.data.content, `${sourceTurnId}:message:${event.sequence}`);
       } else if (event.type === "agent.score_completed") {
         sendJson(socket, {
