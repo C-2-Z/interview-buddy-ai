@@ -71,12 +71,13 @@ export async function createVoiceSocketToken(params: {
  */
 export async function verifyVoiceSocketToken(
   token: string | null,
-  store: VoiceSocketTicketStore = createVoiceSocketTicketStore(),
+  store?: VoiceSocketTicketStore,
   now = Date.now(),
 ): Promise<VoiceSocketTokenPayload | null> {
   if (!token) return null;
+  // 签名仅覆盖 UUID，必须先拒绝多余片段，避免错误票据消耗真实的一次性连接。
+  if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\.[A-Za-z0-9_-]{43}$/.test(token)) return null;
   const [id, signature] = token.split(".");
-  if (!id || !signature) return null;
 
   const expected = sign(id);
   const expectedBuffer = Buffer.from(expected);
@@ -88,9 +89,9 @@ export async function verifyVoiceSocketToken(
     return null;
   }
 
-  const issued = await store.consume(id);
+  const issued = await (store ?? createVoiceSocketTicketStore()).consume(id);
   if (!issued?.sessionId || !issued.userId || !issued.accessTokenCiphertext) return null;
-  if (issued.expiresAt < now) return null;
+  if (issued.expiresAt <= now) return null;
   return {
     sessionId: issued.sessionId,
     userId: issued.userId,

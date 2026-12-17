@@ -38,6 +38,8 @@ test("voice ticket is encrypted and consumable across instances once", async () 
   assert.ok(record);
   assert.equal(record.accessTokenCiphertext.includes("supabase-access-token"), false);
 
+  assert.equal(await verifyVoiceSocketToken(issued.token + ".extra", store, 2_000), null);
+  assert.equal(store.records.size, 1);
   const payload = await verifyVoiceSocketToken(issued.token, store, 2_000);
   assert.equal(payload?.accessToken, "supabase-access-token");
   assert.equal(await verifyVoiceSocketToken(issued.token, store, 2_001), null);
@@ -53,5 +55,5 @@ test("expired voice ticket is rejected", async () => {
     store,
     1_000,
   );
-  assert.equal(await verifyVoiceSocketToken(issued.token, store, 122_001), null);
+  assert.equal(await verifyVoiceSocketToken(issued.token, store, 121_000), null);
 });

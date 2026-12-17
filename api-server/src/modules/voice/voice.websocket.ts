@@ -2,6 +2,7 @@
 import type { Server } from "node:http";
 import type { ServerType } from "@hono/node-server";
 import { WebSocket, WebSocketServer } from "ws";
+import { allowedCorsOrigins } from "../../config/cors.js";
 import { createUserClient } from "../../shared/db/supabase.js";
 import { createInterviewAgentRepository } from "../interview-agent/interview-agent.repository.js";
 import { createInterviewAgentService } from "../interview-agent/interview-agent.service.js";
@@ -313,7 +314,11 @@ async function attachAgentVoiceSession(
   async function startAudio(
     event: Extract<VoiceClientEvent, { type: "audio_start" }>,
   ): Promise<void> {
-    if (event.sessionId !== sessionId || !(await validateQuestion(event.questionId))) {
+    const pending = pendingAudio;
+    const valid = event.sessionId === sessionId && await validateQuestion(event.questionId);
+    // 验证期间可能已经打断、超限、断开或开始新轮次，旧请求不得覆盖后来的缓冲区。
+    if (!pending || pendingAudio !== pending || socket.readyState !== WebSocket.OPEN) return;
+    if (!valid) {
       pendingAudio = null;
       sendError(
         socket,
@@ -325,6 +330,7 @@ async function attachAgentVoiceSession(
       return;
     }
     if (activeSpeech) await interruptOutput(activeSpeech.turnId);
+    if (pendingAudio !== pending || socket.readyState !== WebSocket.OPEN) return;
     activeAudio?.asr.abort();
     activeAudio?.abortController.abort();
     const controller = new AbortController();
@@ -373,6 +379,7 @@ async function attachAgentVoiceSession(
   /** 中止 ASR 或 TTS，清除服务端残留音频。 */
   async function interruptOutput(turnId: string): Promise<void> {
     interrupted.add(turnId);
+    if (pendingAudio?.turnId === turnId) pendingAudio = null;
     if (activeAudio?.turnId === turnId) {
       activeAudio.asr.abort();
       activeAudio.abortController.abort();
@@ -443,7 +450,10 @@ async function attachAgentVoiceSession(
       return;
     }
     if (event.type === "prompt_question") {
-      void promptQuestion(event.questionId, true);
+      void promptQuestion(event.questionId, true).catch(() => {
+        promptedQuestionIds.delete(event.questionId);
+        sendError(socket, "VOICE_PROMPT_FAILED", "tts", "播报失败，请重试");
+      });
       return;
     }
     if (event.type === "audio_start") {
@@ -457,16 +467,23 @@ async function attachAgentVoiceSession(
       }
       connectionState.startTurn(event.turnId, Date.now());
       pendingAudio = { turnId: event.turnId, chunks: [], bytes: 0, finishRequested: false };
-      void startAudio(event);
+      void startAudio(event).catch(() => {
+        if (pendingAudio?.turnId !== event.turnId) return;
+        pendingAudio = null;
+        sendError(socket, "VOICE_AUDIO_INVALID", "audio_start", "无法启动识别，请重试", event.turnId);
+      });
     } else if (event.type === "audio_end") {
       if (pendingAudio?.turnId === event.turnId) pendingAudio.finishRequested = true;
       else if (activeAudio?.turnId === event.turnId) activeAudio.asr.finish();
     } else if (event.type === "interrupt") {
-      void interruptOutput(event.turnId);
+      void interruptOutput(event.turnId).catch(() => {
+        sendError(socket, "VOICE_INTERRUPT_FAILED", "interrupt", "打断失败，请重连", event.turnId);
+      });
     }
   });
 
   socket.on("close", () => {
+    pendingAudio = null;
     clearInterval(heartbeatTimer);
     activeAudio?.asr.abort();
     activeAudio?.abortController.abort();
@@ -492,33 +509,39 @@ async function attachAgentVoiceSession(
 /** 将 Agent 语音升级路径注册到现有 HTTP Server。 */
 export function installVoiceWebSocket(server: ServerType): void {
   const httpServer = server as unknown as Server;
-  const websocketServer = new WebSocketServer({ noServer: true });
+  const websocketServer = new WebSocketServer({ noServer: true, maxPayload: CONNECTION_LIMITS.maxPendingAudioBytes });
   httpServer.on("upgrade", (request, socket, head) => {
     const url = new URL(request.url ?? "", "http://localhost");
-    if (url.pathname !== "/api/voice/ws") return;
+    if (url.pathname !== "/api/voice/ws" ||
+        (request.headers.origin && !allowedCorsOrigins.includes(request.headers.origin))) {
+      socket.destroy();
+      return;
+    }
     websocketServer.handleUpgrade(request, socket, head, (websocket) => {
       websocketServer.emit("connection", websocket, request);
     });
   });
   websocketServer.on("connection", async (socket, request) => {
     const url = new URL(request.url ?? "", "http://localhost");
-    const payload = await verifyVoiceSocketToken(url.searchParams.get("token"));
-    if (!payload) {
-      sendError(socket, "VOICE_TOKEN_INVALID", "auth", "语音连接已过期，请重新连接");
-      socket.close(1008, "Invalid token");
-      return;
-    }
-    const supabase = createUserClient(payload.accessToken);
-    const { data, error } = await supabase.auth.getClaims(payload.accessToken);
-    if (error || data?.claims?.sub !== payload.userId) {
-      socket.close(1008, "Unauthorized");
-      return;
-    }
+    socket.on("error", () => socket.terminate());
     try {
+      const payload = await verifyVoiceSocketToken(url.searchParams.get("token"));
+      if (!payload) {
+        sendError(socket, "VOICE_TOKEN_INVALID", "auth", "语音连接已过期，请重新连接");
+        socket.close(1008, "Invalid token");
+        return;
+      }
+      const supabase = createUserClient(payload.accessToken);
+      const { data, error } = await supabase.auth.getClaims(payload.accessToken);
+      if (error || data?.claims?.sub !== payload.userId) {
+        socket.close(1008, "Unauthorized");
+        return;
+      }
       await assertVoiceSessionAccess(supabase, payload.sessionId);
+      if (socket.readyState !== WebSocket.OPEN) return;
       await attachAgentVoiceSession(socket, supabase, payload.userId, payload.sessionId);
-    } catch (error) {
-      voiceError("agent_voice_connection_failed", error, { sessionId: payload.sessionId });
+    } catch {
+      voiceError("agent_voice_connection_failed", new Error("Voice session initialization failed"));
       sendError(socket, "VOICE_SESSION_UNAVAILABLE", "session", "语音 Agent 会话不可用");
       socket.close(1011, "Session unavailable");
     }
