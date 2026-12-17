@@ -7,26 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { AgentActivityPanel } from "@/features/agent-orchestration/components/agent-activity-panel";
 import { useInterviewReport } from "../hooks/use-interview-report";
-import type { InterviewReportDimension } from "../types";
-
-/** 将逐题维度评分聚合为稳定的平均分列表。 */
-function aggregateDimensions(
-  report: NonNullable<ReturnType<typeof useInterviewReport>["report"]>,
-): InterviewReportDimension[] {
-  const values = new Map<string, number[]>();
-  for (const question of report.questions) {
-    for (const [key, dimension] of Object.entries(question.evaluation?.dimensions ?? {})) {
-      values.set(key, [...(values.get(key) ?? []), dimension.score]);
-    }
-  }
-  return [...values.entries()]
-    .map(([key, scores]) => ({
-      key,
-      score: Math.round(scores.reduce((sum, value) => sum + value, 0) / scores.length),
-      count: scores.length,
-    }))
-    .sort((left, right) => left.score - right.score);
-}
+import { aggregateDimensions } from "../aggregate-dimensions";
 
 /** 独立报告页属性。 */
 export type InterviewReportPageProps = {
@@ -38,13 +19,13 @@ export function InterviewReportPage({ sessionId }: InterviewReportPageProps) {
   const navigate = useNavigate();
   const state = useInterviewReport(sessionId);
   const dimensions = useMemo(
-    () => (state.report ? aggregateDimensions(state.report) : []),
+    () => (state.report ? aggregateDimensions(state.report.questions) : []),
     [state.report],
   );
   /** 将原岗位与最低分能力写入创建向导草稿，用户仍可在开始前修改。 */
   function practiceWeakness() {
-    if (!state.report) return;
-    const weakest = dimensions[0]?.key ?? "综合表达";
+    if (!state.report || !dimensions.length) return;
+    const weakest = dimensions[0].key;
     window.localStorage.setItem(
       "ezmock:text-interview-setup-draft:v2",
       JSON.stringify({
@@ -107,7 +88,7 @@ export function InterviewReportPage({ sessionId }: InterviewReportPageProps) {
             {report.productStatus === "completed" ? "已完成" : "阶段性报告"}
           </p>
         </div>
-        <Button onClick={practiceWeakness}>
+        <Button disabled={!dimensions.length} onClick={practiceWeakness}>
           <Target />
           针对最弱项再练一次
         </Button>
