@@ -3,13 +3,17 @@
   "private": true,
   "sideEffects": false,
   "engines": {
-    "node": ">=22"
+    "node": "22.x"
   },
   "type": "module",
   "scripts": {
     "dev": "vite dev",
     "test": "npm run test:foundation && npm run test:recovery && npm run test:product",
     "build": "vite build",
+    "build:api": "npm --prefix api-server run build",
+    "build:release": "npm run build && npm run build:api",
+    "verify:release": "node scripts/verify-release.mjs",
+    "start:release": "node api-server/dist/serve.js --web",
     "build:dev": "vite build --mode development",
     "build:native": "vite build --config vite.native.config.ts",
     "build:native:dev": "vite build --config vite.native.config.ts --mode development",
