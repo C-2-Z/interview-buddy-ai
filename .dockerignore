@@ -10,6 +10,7 @@
 !api-server/
 !api-server/package*.json
 !api-server/tsconfig.json
+!api-server/supabase-root-2021.crt
 !api-server/src/
 !api-server/src/**
 **/.env*

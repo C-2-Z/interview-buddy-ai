@@ -8,7 +8,8 @@ COPY . .
 ARG VITE_SUPABASE_URL
 ARG VITE_SUPABASE_PUBLISHABLE_KEY
 ENV VITE_API_URL=""
-RUN test -n "$VITE_SUPABASE_URL" && test -n "$VITE_SUPABASE_PUBLISHABLE_KEY" && npm run build:release
+RUN test -n "$VITE_SUPABASE_URL" && test -n "$VITE_SUPABASE_PUBLISHABLE_KEY"
+RUN npm run build:release
 RUN npm prune --omit=dev --no-audit --no-fund && npm --prefix api-server prune --omit=dev --no-audit --no-fund
 
 FROM node:22-bookworm-slim
@@ -17,7 +18,7 @@ ENV NODE_ENV=production
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
-COPY --from=build /app/api-server/package.json ./api-server/
+COPY --from=build /app/api-server/package.json /app/api-server/supabase-root-2021.crt ./api-server/
 COPY --from=build /app/api-server/node_modules ./api-server/node_modules
 COPY --from=build /app/api-server/dist ./api-server/dist
 USER node
