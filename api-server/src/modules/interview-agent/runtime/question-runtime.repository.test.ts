@@ -97,4 +97,11 @@ test("runtime repository restores legacy plans without selection audit fields", 
   assert.equal(context.plan.firstQuestion.selectionTier, "bank_exact");
   assert.equal(context.plan.firstQuestion.selectionScore, null);
   assert.equal(context.plan.firstQuestion.selectionReasonCode, "legacy_plan");
+  Object.assign(session.agent_plan.capabilityBlueprint, {
+    questionRoles: ["general", "general", "general"],
+    questionDimensions: ["initial", "technical_depth", "technical_depth"],
+  });
+  const restored = await repository.loadContext(SESSION_ID);
+  assert.equal(restored.plan.questionDimensions[0], "technical_depth");
+  assert.equal("questionDimensions" in restored.plan.capabilityBlueprint, false);
 });
