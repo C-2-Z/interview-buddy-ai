@@ -43,9 +43,11 @@ export function aggregateFrozenScores(
       score: Math.round(scores.reduce((sum, score) => sum + score, 0) / scores.length),
       count: scores.length,
       weight: rubric.weight,
-      evidenceCoverageCount: context.questions.filter((question) =>
-        (question.dimensions[rubric.key]?.evidenceIds.length ?? 0) > 0,
-      ).length,
+      evidenceCoverageCount: context.questions.filter((question) => {
+        const dimension = question.dimensions[rubric.key];
+        return dimension?.status === "scored" && Number.isInteger(dimension.score)
+          && dimension.evidenceIds.length > 0;
+      }).length,
     };
   }
   const values = Object.entries(dimensions);

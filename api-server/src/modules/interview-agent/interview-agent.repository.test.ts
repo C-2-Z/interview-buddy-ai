@@ -587,6 +587,25 @@ test("malformed or sensitive database output is rejected without details", async
   );
 });
 
+/** 完成事件兼容历史报告和包含逐维度证据题数的 v3 报告。 */
+test("completed reports replay with and without evidence coverage", async () => {
+  const db = new FakeAgentDatabaseClient();
+  db.enqueueTableData("agent_events", [{}, { evidenceCoverageCount: 1 }].map((extra, i) => ({
+    sequence: i + 1, type: "agent.session_completed", created_at: CREATED_AT,
+    payload: {
+      sessionId: SESSION_ID, completedAt: CREATED_AT, overallScore: 72, overallFeedback: "完成",
+      questionCount: 3, researchSourceCount: 0,
+      dimensionSummary: {
+        overallScore: 72, strengths: [], weaknesses: [],
+        dimensions: { technical: { score: 72, count: 1, weight: 2, ...extra } },
+      },
+    },
+  })));
+  const events = await new SupabaseInterviewAgentRepository(db).listEventsAfter(SESSION_ID, 0, 10);
+  assert.equal(events.length, 2);
+  assert.equal(events[1].type, "agent.session_completed");
+});
+
 /** 验证数据库内部 message 不会被 Repository 错误透传。 */
 test("database errors map by stable code without leaking raw details", async () => {
   const database = new FakeAgentDatabaseClient();

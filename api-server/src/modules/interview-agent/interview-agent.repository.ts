@@ -500,6 +500,7 @@ const SessionCompletedDataSchema = z.union([
         score: z.number().int().min(0).max(100),
         count: z.number().int().positive(),
         weight: z.number().positive(),
+        evidenceCoverageCount: z.number().int().min(0).max(10).optional(),
       }).strict()),
       overallScore: z.number().int().min(0).max(100),
       strengths: z.array(z.string().max(200)).max(10),
