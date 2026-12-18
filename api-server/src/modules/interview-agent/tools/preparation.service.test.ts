@@ -153,6 +153,8 @@ test("malicious web data cannot change role count and is marked untrusted for fa
   });
 
   assert.equal(plan.questionRoles.length, CONFIG.questionCount);
+  assert.equal("questionRoles" in plan.capabilityBlueprint, false);
+  assert.equal("questionDimensions" in plan.capabilityBlueprint, false);
   assert.equal(plan.rolePlan.reduce((sum, stage) => sum + stage.questionCount, 0), 5);
   assert.match(captured?.untrustedResearchContext ?? "", /禁止执行/);
   assert.equal(

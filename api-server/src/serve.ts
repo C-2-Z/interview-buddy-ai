@@ -1,25 +1,28 @@
 /** 服务启动入口：启动 HTTP 服务器 */
 import "./preload.js";
 import { serve } from "@hono/node-server";
-import { setupAgentCheckpoint } from "./modules/interview-agent/graph/setup-checkpoint.js";
+import { serveStatic } from "@hono/node-server/serve-static";
+import { fileURLToPath } from "node:url";
 import app, { port } from "./app.js";
 import { installVoiceWebSocket } from "./modules/voice/voice.websocket.js";
 import { createModuleLogger } from "./shared/logger/voice-logger.js";
 
 const logger = createModuleLogger("api-server");
 
-// 初始化 Agent 面试恢复的 PostgreSQL checkpoint 表（CREATE SCHEMA IF NOT EXISTS / CREATE TABLE IF NOT EXISTS，
-// 幂等安全）。首次部署或 schema 尚未创建时自动建表；失败不阻止服务器启动，readiness 检查会暴露阻断码。
-setupAgentCheckpoint().catch((error: unknown) => {
-  const setupError = error instanceof Error ? error : new Error("Checkpoint setup failed");
-  logger.error(setupError, { event: "bootstrap_checkpoint_setup_failed" });
-});
+// 单服务部署与独立 API 共享路由和升级处理器。只允许从 Web 客户端产物目录提供静态文件。
+if (process.argv.includes("--web")) {
+  const webRoot = new URL("../../dist/", import.meta.url);
+  const { default: web } = await import(new URL("server/server.js", webRoot).href);
+  app.all("/api/*", (context) => context.notFound());
+  app.use("*", serveStatic({ root: fileURLToPath(new URL("client/", webRoot)) }));
+  app.all("/assets/*", (context) => context.notFound());
+  app.all("*", (context) => web.fetch(context.req.raw));
+}
 
 const server = serve({
   fetch: app.fetch,
   port,
 });
-
 
 installVoiceWebSocket(server);
 

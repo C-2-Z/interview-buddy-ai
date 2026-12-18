@@ -1,0 +1,17 @@
+# 只将两端编译所需的源文件放入构建上下文。
+**
+!package*.json
+!tsconfig.json
+!vite.config.ts
+!public/
+!public/**
+!src/
+!src/**
+!api-server/
+!api-server/package*.json
+!api-server/tsconfig.json
+!api-server/supabase-root-2021.crt
+!api-server/src/
+!api-server/src/**
+**/.env*
+**/node_modules

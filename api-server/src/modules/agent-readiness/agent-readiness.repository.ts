@@ -100,7 +100,7 @@ export function createAgentReadinessRepository(
         rpc(name: "check_agent_readiness"): PromiseLike<{ data: string | null; error: unknown }>;
       };
       const { data, error } = await client.rpc("check_agent_readiness");
-      if (!error && (data === "20260713000001" || data === "20260714000001" || data === "20260714000002" || data === "20260714000003" || data === "20260714000004" || data === "20260714000005" || data === "20260714000006")) return true;
+      if (!error && (data === "20260715000002" || data === "20260713000001" || data === "20260714000001" || data === "20260714000002" || data === "20260714000003" || data === "20260714000004" || data === "20260714000005" || data === "20260714000006")) return true;
       // 老环境在应用新探测迁移前仍可通过既有只读元数据证明主链路完整，避免无谓阻断用户。
       return inspectLegacyAgentRpcMetadata();
     },
@@ -115,14 +115,15 @@ export function createAgentReadinessRepository(
       const connectionString = process.env.DATABASE_URL?.trim();
       if (!connectionString) return false;
       const schema = resolveAgentCheckpointSchema();
-      const pool = new Pool({ connectionString, max: 1, connectionTimeoutMillis: 2_000 });
+      // 跨区连接池冷启动包含 TLS 握手和认证，原两秒上限会把正常的恢复表误报为缺失。
+      const pool = new Pool({ connectionString, max: 1, connectionTimeoutMillis: 8_000, query_timeout: 5_000 });
       try {
         // 只查询系统目录中的核心表名；请求路径绝不调用 PostgresSaver.setup() 或执行 DDL。
         const result = await pool.query<{ table_name: string }>(
           "select table_name from information_schema.tables where table_schema = $1 and table_name = any($2::text[])",
-          [schema, ["checkpoints", "checkpoint_writes"]],
+          [schema, ["checkpoints", "checkpoint_writes", "checkpoint_blobs", "checkpoint_migrations"]],
         );
-        return new Set(result.rows.map((row) => row.table_name)).size === 2;
+        return new Set(result.rows.map((row) => row.table_name)).size === 4;
       } finally {
         await pool.end().catch(() => undefined);
       }

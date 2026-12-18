@@ -1,6 +1,5 @@
 /** Hono 服务入口：路由注册、中间件、CORS */
 import { Hono } from "hono";
-import { logger as honoLogger } from "hono/logger";
 import { corsMiddleware } from "./config/cors.js";
 import { bank } from "./modules/bank/bank.routes.js";
 import { settings } from "./modules/settings/settings.routes.js";
@@ -23,13 +22,23 @@ const app = new Hono();
 const appLogger = createModuleLogger("api-server");
 
 /** 全局错误处理：记录错误详情并返回统一格式 */
-app.onError((err, c) => {
-  appLogger.error(err, { method: c.req.method, path: c.req.path });
+app.onError((_error, c) => {
+  appLogger.error(new Error("Unhandled request failure"), { method: c.req.method, route: c.req.routePath });
   return c.json({ error: "服务器内部错误" }, 500);
 });
 
 app.use("*", corsMiddleware);
-app.use("*", honoLogger());
+// 请求 URL 可能携带登录回调参数，访问日志仅保留路由模板和状态。
+app.use("/api/*", async (context, next) => {
+  const start = Date.now();
+  await next();
+  appLogger.info("api_request", {
+    method: context.req.method,
+    route: context.req.routePath,
+    status: context.res.status,
+    elapsedMs: Date.now() - start,
+  });
+});
 
 app.route("/api/bank", bank);
 app.route("/api/settings", settings);

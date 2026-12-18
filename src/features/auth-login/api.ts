@@ -9,9 +9,9 @@ export async function signIn(email: string, password: string): Promise<void> {
   if (error) throw error;
 }
 
-/** 使用邮箱密码和昵称创建账号。 */
-export async function signUp(email: string, password: string, name: string): Promise<void> {
-  const { error } = await supabase.auth.signUp({
+/** 仅在 Supabase 返回真实会话时进入工作台，启用邮件验证时返回待确认状态。 */
+export async function signUp(email: string, password: string, name: string): Promise<boolean> {
+  const { data, error } = await supabase.auth.signUp({
     email,
     password,
     options: {
@@ -20,6 +20,7 @@ export async function signUp(email: string, password: string, name: string): Pro
     },
   });
   if (error) throw error;
+  return Boolean(data.session);
 }
 
 /** 返回当前浏览器会话中的用户是否存在。 */

@@ -449,6 +449,21 @@ test("getOwnedSessionProjection returns the safe restore projection", async () =
   assert.equal(selectedColumns.includes("resume_text"), false);
 });
 
+/** 历史含正文事件和新引用事件均只能重放业务引用。 */
+test("candidate event replay removes old answer text and preserves interviewer speech", async () => {
+  const db = new FakeAgentDatabaseClient();
+  const reference = { id: "message-1", roleId: "general", createdAt: CREATED_AT, interrupted: false };
+  const user = { ...reference, role: "user" };
+  const assistant = { ...reference, role: "assistant", content: "请继续" };
+  db.enqueueTableData("agent_events", [{ ...user, content: "合成回答" }, user, assistant].map(
+    (payload, index) => ({
+      sequence: index + 1, type: "agent.message_completed", payload, created_at: CREATED_AT,
+    }),
+  ));
+  const events = await new SupabaseInterviewAgentRepository(db).listEventsAfter(SESSION_ID, 0, 10);
+  assert.deepEqual(events.map((event) => event.data), [user, user, assistant]);
+});
+
 /** 验证数据库顺序不可信时 Repository 仍按 sequence 升序返回一页事件。 */
 test("listEventsAfter applies cursor pagination and returns sequence order", async () => {
   const database = new FakeAgentDatabaseClient();
@@ -570,6 +585,25 @@ test("malformed or sensitive database output is rejected without details", async
       return true;
     },
   );
+});
+
+/** 完成事件兼容历史报告和包含逐维度证据题数的 v3 报告。 */
+test("completed reports replay with and without evidence coverage", async () => {
+  const db = new FakeAgentDatabaseClient();
+  db.enqueueTableData("agent_events", [{}, { evidenceCoverageCount: 1 }].map((extra, i) => ({
+    sequence: i + 1, type: "agent.session_completed", created_at: CREATED_AT,
+    payload: {
+      sessionId: SESSION_ID, completedAt: CREATED_AT, overallScore: 72, overallFeedback: "完成",
+      questionCount: 3, researchSourceCount: 0,
+      dimensionSummary: {
+        overallScore: 72, strengths: [], weaknesses: [],
+        dimensions: { technical: { score: 72, count: 1, weight: 2, ...extra } },
+      },
+    },
+  })));
+  const events = await new SupabaseInterviewAgentRepository(db).listEventsAfter(SESSION_ID, 0, 10);
+  assert.equal(events.length, 2);
+  assert.equal(events[1].type, "agent.session_completed");
 });
 
 /** 验证数据库内部 message 不会被 Repository 错误透传。 */

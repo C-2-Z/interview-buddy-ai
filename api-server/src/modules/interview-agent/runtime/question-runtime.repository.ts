@@ -90,7 +90,10 @@ const PlanSchema = z.object({
   capabilityBlueprint: z.object({
     version: z.literal("capability-v1"), questionCount: z.number().int().min(3).max(10),
     dimensions: z.array(DimensionSchema).min(1).max(50),
-  }).strict(),
+    // 早期准备服务会把初稿一并存进蓝图。校验后丢弃副本，禁止覆盖外层计划。
+    questionRoles: z.array(z.enum(["general", "technical", "manager", "hr"])).min(3).max(10).optional(),
+    questionDimensions: z.array(z.string().min(1).max(100)).min(3).max(10).optional(),
+  }).strict().transform(({ version, questionCount, dimensions }) => ({ version, questionCount, dimensions })),
   questionRoles: z.array(z.enum(["general", "technical", "manager", "hr"])).min(3).max(10),
   questionDimensions: z.array(z.string().min(1).max(100)).min(3).max(10),
   questionApplicableDimensions: z.array(z.array(z.string().min(1).max(100)).min(1).max(3)).min(3).max(10),

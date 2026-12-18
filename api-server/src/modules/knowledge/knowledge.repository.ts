@@ -139,6 +139,21 @@ export async function getChunksByDocument(
   }));
 }
 
+/** PostgREST 将 pgvector 返回为文本，兼容原生数组，跳过缺失或损坏的向量。 */
+function parseStoredEmbedding(raw: unknown): number[] | null {
+  let vector = raw;
+  if (typeof raw === "string") {
+    if (raw.length > 65536) return null;
+    try {
+      vector = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  return Array.isArray(vector) && vector.length === 1024 && vector.every(Number.isFinite)
+    ? vector : null;
+}
+
 /** 获取单个 chunk 内容和 embedding */
 export async function getChunkWithEmbedding(
   supabase: UserSupabaseClient,
@@ -150,11 +165,13 @@ export async function getChunkWithEmbedding(
     .eq("id", chunkId)
     .single();
   if (error || !data) return null;
+  const embedding = parseStoredEmbedding(data.embedding);
+  if (!embedding) return null;
   return {
     id: data.id,
     documentId: data.document_id as string,
     content: data.content,
-    embedding: data.embedding as unknown as number[],
+    embedding,
   };
 }
 
@@ -173,11 +190,10 @@ export async function getAllChunkEmbeddings(
   }
   const { data, error } = await query;
   if (error) throw new Error(`获取 chunk embedding 失败: ${error.message}`);
-  return (data ?? []).map((r: Record<string, unknown>) => ({
-    id: r.id as string,
-    documentId: r.document_id as string,
-    embedding: r.embedding as unknown as number[],
-  }));
+  return (data ?? []).flatMap((r: Record<string, unknown>) => {
+    const embedding = parseStoredEmbedding(r.embedding);
+    return embedding ? [{ id: r.id as string, documentId: r.document_id as string, embedding }] : [];
+  });
 }
 
 // ============================================================
@@ -223,19 +239,17 @@ export async function vectorSearch(
   if (error) throw new Error(`向量搜索失败: ${error.message}`);
 
   // JS 侧计算 cosine similarity 并排序取 topK
-  const scored = ((data ?? []) as Array<Record<string, unknown>>).map((r) => {
-    const emb = r.embedding as unknown as number[] | null;
-    let sim = 0;
-    if (emb) {
-      sim = cosineSimilarity(embedding, emb);
-    }
-    return {
+  const scored = ((data ?? []) as Array<Record<string, unknown>>).flatMap((r) => {
+    const emb = parseStoredEmbedding(r.embedding);
+    if (!emb || emb.length !== embedding.length) return [];
+    const joined = r.document_title as { title?: string } | null;
+    return [{
       chunkId: r.id as string,
       documentId: r.document_id as string,
       content: r.content as string,
-      similarity: sim,
-      documentTitle: (r.document_title ?? "") as string,
-    };
+      similarity: cosineSimilarity(embedding, emb),
+      documentTitle: joined?.title ?? "",
+    }];
   });
 
   scored.sort((a, b) => b.similarity - a.similarity);

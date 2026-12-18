@@ -32,7 +32,8 @@ EZMock 是一个面向求职者的 AI 面试训练平台。系统支持文字与
 要求 Node.js 22。
 
 ```powershell
-npm install
+npm ci
+npm --prefix api-server ci
 ```
 
 在仓库根目录根据 `.env.example` 创建 `.env`，至少配置 Supabase、模型和 Agent Checkpoint 所需变量。
@@ -49,25 +50,23 @@ npm run dev
 
 ```powershell
 npm test
+npm --prefix api-server test
+npx tsc --noEmit
 npm run lint
 npm run build
 npm run build:native:dev
 npm run verify:native
 npm run build:api
+npm run verify:release
 ```
 
 ## 项目结构
 
 ```text
-apps/
-  web/                       TanStack Start Web 与 Native SPA
-    src/                     路由、业务 feature 与共享能力
-    public/                  Web 静态资源
-  api/                       Hono API 服务
-    src/modules/             后端业务模块
-    src/shared/              Auth、DB、AI、日志基础设施
-  desktop/                   Tauri 桌面应用 workspace
-    src-tauri/               Rust、权限与打包配置
+src/                         TanStack Start Web 与 Native SPA
+public/                      Web 静态资源
+api-server/src/              Hono API、业务模块与共享服务
+src-tauri/                   Tauri 桌面应用
 api/                         Vercel SSR 函数入口
 supabase/migrations/         数据库增量迁移
 docs/                        规范化项目软件工程文档
@@ -96,9 +95,9 @@ docs/                        规范化项目软件工程文档
 
 ## 重要约束
 
-- 后端新增功能必须创建独立 `apps/api/src/modules/<feature>/` 模块。
-- 前端新增功能必须创建独立 `apps/web/src/features/<feature>/` feature。
-- `apps/web/src/routes/*.tsx` 只做路由声明和页面壳；禁止手工编辑 `routeTree.gen.ts`。
+- 后端新增功能必须创建独立 `api-server/src/modules/<feature>/` 模块。
+- 前端新增功能必须创建独立 `src/features/<feature>/` feature。
+- `src/routes/*.tsx` 只做路由声明和页面壳；禁止手工编辑 `routeTree.gen.ts`。
 - 禁止裸 `console.*`，统一使用带 tag 的 consola logger。
 - 新面试只允许 `agent-v3`；不得恢复 Agent v1/v2 写链路。
 - 未治理 Supabase 迁移历史前，不得直接执行全量 `supabase db push` 或 `db reset`。
@@ -108,7 +107,7 @@ docs/                        规范化项目软件工程文档
 ## 文档维护规则
 
 1. 文档与代码冲突时，以当前代码为准，并在同一变更中修正文档。
-2. API 以 `apps/api/src/app.ts`、实际 `*.routes.ts` 和当前 OpenAPI 配置为准。
+2. API 以 `api-server/src/app.ts`、实际 `*.routes.ts` 和当前 OpenAPI 配置为准。
 3. 数据库以不可变增量 migration、Repository 与 RPC 调用为准。
 4. 规划内容只进入路线图或明确标记为“规划”的章节。
 5. 周报、截图、聊天记录和临时交接稿不进入项目文档。

@@ -66,6 +66,8 @@ git push --force
 
 ```powershell
 npm test
+npm --prefix api-server test
+npx tsc --noEmit
 npm run lint
 npm run build
 npm run build:native:dev

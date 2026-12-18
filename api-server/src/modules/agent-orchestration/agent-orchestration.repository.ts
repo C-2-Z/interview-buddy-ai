@@ -177,7 +177,14 @@ export class SupabaseAgentOrchestrationRepository implements AgentOrchestrationR
       .maybeSingle();
     if (error) throw new Error("Agent evaluation context is unavailable");
     if (!data) return null;
-    return z.record(z.object({ score: z.number().int().min(0).max(100) }).passthrough()).parse(data.dimensions);
+    // v3 逐题评价包含未观察维度。反思只接收已评分的数字，不向模型转发评分证据。
+    const dimensions = z.record(z.object({
+      status: z.enum(["scored", "not_observed"]).optional(),
+      score: z.number().int().min(0).max(100).nullable(),
+    })).parse(data.dimensions);
+    return Object.fromEntries(Object.entries(dimensions).flatMap(([key, value]) =>
+      value.status === "not_observed" || value.score === null ? [] : [[key, { score: value.score }]],
+    ));
   }
 
   /** @inheritdoc */

@@ -205,7 +205,12 @@ export class InterviewPreparationService {
     return {
       version: "plan-v3",
       rolePlan: context.rolePlan,
-      capabilityBlueprint: context.blueprint,
+      // 逐题安排以外层冻结计划为准，首题的主维度可能已被策略调整。
+      capabilityBlueprint: {
+        version: context.blueprint.version,
+        questionCount: context.blueprint.questionCount,
+        dimensions: context.blueprint.dimensions,
+      },
       questionRoles: context.blueprint.questionRoles,
       questionDimensions,
       questionApplicableDimensions,

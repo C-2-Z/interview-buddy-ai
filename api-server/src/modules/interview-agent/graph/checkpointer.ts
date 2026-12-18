@@ -1,4 +1,6 @@
 /** Interview Agent PostgreSQL checkpointer 的运行时工厂与安全配置校验。 */
+import { Pool } from "pg";
+import { createModuleLogger } from "../../../shared/logger/voice-logger.js";
 import { PostgresSaver } from "@langchain/langgraph-checkpoint-postgres";
 import { MemorySaver } from "@langchain/langgraph";
 import type { RunnableConfig } from "@langchain/core/runnables";
@@ -246,7 +248,17 @@ export function createPostgresCheckpointer(
     throw new Error("DATABASE_URL is required for durable Agent checkpoints");
   }
 
-  return PostgresSaver.fromConnString(connectionString, {
+  // Graph 会并发保存中间写入和快照，限制连接扇出并在冷启动期间复用已认证的连接。
+  const pool = new Pool({
+    connectionString,
+    max: 2,
+    keepAlive: true,
+    idleTimeoutMillis: 60_000,
+    connectionTimeoutMillis: 12_000,
+  });
+  const logger = createModuleLogger("agent-checkpoint");
+  pool.on("error", () => logger.error(new Error("Idle checkpoint connection closed")));
+  return new PostgresSaver(pool, undefined, {
     schema: resolveAgentCheckpointSchema(options.schema),
   });
 }

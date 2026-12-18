@@ -7,9 +7,26 @@ import { AgentMemoryService } from "../agent-memory/agent-memory.service.js";
 import type { InterviewAgentTools } from "../interview-agent/tools/interview-agent.tools.js";
 import type { WebSearchProvider } from "../interview-agent/providers/web-search.provider.js";
 import type { AgentOrchestrationModel } from "./agent-orchestration.provider.js";
-import type { AgentOrchestrationRepository } from "./agent-orchestration.repository.js";
+import { SupabaseAgentOrchestrationRepository, type AgentOrchestrationRepository } from "./agent-orchestration.repository.js";
 import { AgentOrchestrationService } from "./agent-orchestration.service.js";
 import type { AgentPlanningContext, AgentStrategyDraft } from "./agent-orchestration.types.js";
+
+/** 真实评分同时出现零分和未观察项时，反思必须继续且只携带分数。 */
+test("reflection accepts nullable v3 scores without losing zero or exposing evidence", async () => {
+  const dimensions = {
+    communication: { status: "not_observed", score: null },
+    design: { status: "scored", score: 0, evidenceIds: ["synthetic"] },
+    experience: { score: 90 },
+  };
+  const query = {
+    from: () => query, select: () => query, eq: () => query, order: () => query, limit: () => query,
+    maybeSingle: async () => ({ data: { dimensions }, error: null }),
+  };
+  const repo = new SupabaseAgentOrchestrationRepository(query as unknown as UserSupabaseClient);
+  assert.deepEqual(await repo.getLatestEvaluation("session"), {
+    design: { score: 0 }, experience: { score: 90 },
+  });
+});
 
 const CONTEXT: AgentPlanningContext = {
   sessionId: "11111111-1111-4111-8111-111111111111",

@@ -48,6 +48,20 @@ test("report excludes not-observed dimensions from totals and weaknesses", () =>
   assert.equal(summary.weaknesses.some((item) => item.includes("communication")), false);
 });
 
+/** 部分题未观察到某维度时，报告按有效题数计算覆盖和均分。 */
+test("partial observations use the scored count even when the sole score is zero", () => {
+  const context = structuredClone(CONTEXT);
+  context.questions[0].dimensions.communication.score = 0;
+  context.questions[1].dimensions.communication = {
+    status: "not_observed", score: null, evidenceIds: ["ignored"],
+  };
+  const result = aggregateFrozenScores(context);
+  assert.deepEqual(result.dimensions.communication, {
+    score: 0, weight: 1, count: 1, evidenceCoverageCount: 1,
+  });
+  assert.equal(result.overallScore, 57);
+});
+
 test("finalizer commits one deterministic report without a model call", async () => {
   let report: FrozenAgentReport | undefined;
   const service = new DefaultAgentReportService({
