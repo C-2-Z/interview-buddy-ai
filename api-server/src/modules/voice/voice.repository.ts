@@ -105,18 +105,17 @@ export async function assertSessionAccess(
   if (error) throw new Error("Session not found");
 }
 
-/**
- * assert voice session access
- * @returns
- */
+/** 通过用户 RLS 校验语音会话并返回计划总题数。旧表无此列时回退到已生成题数。 */
 export async function assertVoiceSessionAccess(
   supabase: UserSupabaseClient,
   sessionId: string,
-): Promise<void> {
+): Promise<number | null> {
   const data = await getSessionModeRow(supabase, sessionId);
   if (!isVoiceSessionRow(data)) {
     throw new Error("This session is not a voice interview");
   }
+  const count = data.requested_count;
+  return typeof count === "number" && Number.isSafeInteger(count) && count > 0 ? count : null;
 }
 
 /**
@@ -128,6 +127,7 @@ async function getSessionModeRow(
   sessionId: string,
 ): Promise<Record<string, unknown>> {
   const selectors = [
+    "id, interview_mode, voice_mode, requested_count",
     "id, interview_mode, voice_mode",
     "id, interview_mode",
     "id, voice_mode",

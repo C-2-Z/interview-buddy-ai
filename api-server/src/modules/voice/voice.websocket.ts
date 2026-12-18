@@ -133,6 +133,7 @@ async function attachAgentVoiceSession(
   supabase: ReturnType<typeof createUserClient>,
   userId: string,
   sessionId: string,
+  requestedCount: number | null,
 ): Promise<void> {
   const agentService = createInterviewAgentService(supabase, userId);
   const eventReader = createInterviewAgentRepository(supabase);
@@ -196,13 +197,15 @@ async function attachAgentVoiceSession(
     if (promptedQuestionIds.has(question.id)) return;
     promptedQuestionIds.add(question.id);
     const turnId = `question:${question.id}`;
-    const text = `${opening ? "你好，我们开始面试。" : "下面进入下一题。"}第 ${question.order_index + 1} 题，共 ${questions.length} 题。${question.question}`;
+    // Agent 逐题生成，首次连接通常只能读到第一道题。
+    const totalQuestions = Math.max(requestedCount ?? 0, questions.length);
+    const text = `${opening ? "你好，我们开始面试。" : "下面进入下一题。"}第 ${question.order_index + 1} 题，共 ${totalQuestions} 题。${question.question}`;
     if (!opening) {
       sendJson(socket, {
         type: "next_question",
         questionId: question.id,
         currentQuestionIndex: question.order_index,
-        totalQuestions: questions.length,
+        totalQuestions,
       });
     }
     sendJson(socket, {
@@ -211,7 +214,7 @@ async function attachAgentVoiceSession(
       questionId: question.id,
       text,
       currentQuestionIndex: question.order_index,
-      totalQuestions: questions.length,
+      totalQuestions,
     });
     await speak(text, turnId);
     if (!interrupted.has(turnId)) {
@@ -501,7 +504,7 @@ async function attachAgentVoiceSession(
     sessionId,
     questionId: view.snapshot.currentQuestionId,
     currentQuestionIndex: view.snapshot.currentQuestionIndex,
-    totalQuestions: questions.length,
+    totalQuestions: Math.max(requestedCount ?? 0, questions.length),
   });
   if (view.snapshot.phase !== "completed" && question) await promptQuestion(question.id, true);
 }
@@ -537,9 +540,9 @@ export function installVoiceWebSocket(server: ServerType): void {
         socket.close(1008, "Unauthorized");
         return;
       }
-      await assertVoiceSessionAccess(supabase, payload.sessionId);
+      const requestedCount = await assertVoiceSessionAccess(supabase, payload.sessionId);
       if (socket.readyState !== WebSocket.OPEN) return;
-      await attachAgentVoiceSession(socket, supabase, payload.userId, payload.sessionId);
+      await attachAgentVoiceSession(socket, supabase, payload.userId, payload.sessionId, requestedCount);
     } catch {
       voiceError("agent_voice_connection_failed", new Error("Voice session initialization failed"));
       sendError(socket, "VOICE_SESSION_UNAVAILABLE", "session", "语音 Agent 会话不可用");

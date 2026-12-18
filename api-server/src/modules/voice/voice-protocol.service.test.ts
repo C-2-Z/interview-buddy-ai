@@ -1,6 +1,8 @@
 /** 语音协议状态与资源保护的单元测试。 */
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { UserSupabaseClient } from "../../shared/db/supabase.js";
+import { assertVoiceSessionAccess } from "./voice.repository.js";
 import {
   createVoiceConnectionState,
   VOICE_PROTOCOL_VERSION,
@@ -55,4 +57,24 @@ test("connection state rejects answers beyond duration limit", () => {
 /** 固定公开协议版本，避免前后端悄然漂移。 */
 test("voice protocol exposes version one", () => {
   assert.equal(VOICE_PROTOCOL_VERSION, 1);
+});
+
+/** 校验语音初连读取计划题数，旧结构仍可回退，文字会话不能接入。 */
+test("voice connection reads the planned count before all questions exist", async () => {
+  /** 模拟只返回显式请求字段的会话查询。 */
+  function session(mode: string, count?: number) {
+    const query = {
+      from: () => query,
+      select: (columns: string) => {
+        assert.match(columns, /requested_count/);
+        return query;
+      },
+      eq: () => query,
+      single: async () => ({ data: { interview_mode: mode, requested_count: count }, error: null }),
+    };
+    return query as unknown as UserSupabaseClient;
+  }
+  assert.equal(await assertVoiceSessionAccess(session("voice", 5), "s"), 5);
+  assert.equal(await assertVoiceSessionAccess(session("voice"), "s"), null);
+  await assert.rejects(assertVoiceSessionAccess(session("text", 3), "s"), /not a voice/);
 });
