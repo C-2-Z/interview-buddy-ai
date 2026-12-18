@@ -115,7 +115,8 @@ export function createAgentReadinessRepository(
       const connectionString = process.env.DATABASE_URL?.trim();
       if (!connectionString) return false;
       const schema = resolveAgentCheckpointSchema();
-      const pool = new Pool({ connectionString, max: 1, connectionTimeoutMillis: 2_000 });
+      // 跨区连接池冷启动包含 TLS 握手和认证，原两秒上限会把正常的恢复表误报为缺失。
+      const pool = new Pool({ connectionString, max: 1, connectionTimeoutMillis: 8_000, query_timeout: 5_000 });
       try {
         // 只查询系统目录中的核心表名；请求路径绝不调用 PostgresSaver.setup() 或执行 DDL。
         const result = await pool.query<{ table_name: string }>(
