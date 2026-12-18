@@ -32,6 +32,7 @@ import {
 import { getGraphData, getBacklinksForChunk, rebuildAllGraphEdges } from "./graph.service.js";
 import {
   UploadDocumentSchema,
+  TextDocumentSchema,
   CreateQaSessionSchema,
   UpdateQaSessionSchema,
   GraphQuerySchema,
@@ -68,7 +69,9 @@ knowledge.post("/documents", async (c) => {
 
 /** 通过纯文本创建文档 */
 knowledge.post("/documents/text", async (c) => {
-  const input = UploadDocumentSchema.parse(await c.req.json());
+  const parsed = TextDocumentSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "请提供有效的文档标题和正文" }, 400);
+  const input = parsed.data;
   const docId = await createFromText(c.var.supabase, c.var.userId, {
     title: input.title,
     content: input.content,

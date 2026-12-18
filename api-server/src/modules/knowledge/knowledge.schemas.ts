@@ -13,6 +13,10 @@ export const UploadDocumentSchema = z.object({
 });
 export type UploadDocumentInput = z.infer<typeof UploadDocumentSchema>;
 
+/** 纯文本入口没有文件元数据，解析器固定使用 txt。 */
+export const TextDocumentSchema = UploadDocumentSchema.pick({ title: true, content: true })
+  .extend({ fileType: z.literal("txt").optional() });
+
 /** 批量删除文档请求，限制单次操作数量并拒绝非 UUID。 */
 export const BatchDeleteDocumentsSchema = z.object({
   ids: z.array(z.string().uuid()).min(1).max(100),

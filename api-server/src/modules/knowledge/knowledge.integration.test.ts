@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import test from "node:test";
 import { CURRENT_OPENAPI_DOC } from "../../config/openapi-current.js";
-import { BatchDeleteDocumentsSchema, SearchSchema } from "./knowledge.schemas.js";
+import type { UserSupabaseClient } from "../../shared/db/supabase.js";
+import { vectorSearch } from "./knowledge.repository.js";
+import { BatchDeleteDocumentsSchema, SearchSchema, TextDocumentSchema } from "./knowledge.schemas.js";
 import { processorRegistry, registerBuiltinProcessors } from "./processor/index.js";
 import { compressResults } from "./rag/context-compressor.js";
 import { buildQaSystemPrompt } from "./rag/prompts.js";
@@ -14,6 +16,27 @@ test("knowledge schemas reject unbounded search and invalid batch ids", () => {
   assert.throws(() => SearchSchema.parse({ query: "测试", topK: 51 }));
   assert.throws(() => BatchDeleteDocumentsSchema.parse({ ids: ["not-a-uuid"] }));
   assert.equal(SearchSchema.parse({ query: " 向量检索 " }).topK, 5);
+});
+
+/** 文本创建无需文件类型，显式指定时只能使用纯文本。 */
+test("text documents accept a title and content without upload metadata", () => {
+  const input = { title: "合成文档", content: "示例" };
+  assert.deepEqual(TextDocumentSchema.parse(input), input);
+  assert.throws(() => TextDocumentSchema.parse({ ...input, fileType: "pdf" }));
+  assert.throws(() => TextDocumentSchema.parse({ ...input, content: "" }));
+});
+
+/** 模拟 PostgREST pgvector 文本与嵌套标题，避免 NaN 被序列化为 null。 */
+test("knowledge search ranks typed and serialized vectors and skips invalid rows", async () => {
+  const direction = [1, ...Array(1023).fill(0)];
+  const vectors = [[0, 1, ...Array(1022).fill(0)], JSON.stringify(direction), "bad", null, "[1]"];
+  const data = vectors.map((embedding, id) => ({
+    id: String(id), document_id: "doc", document_title: { title: "示例" }, content: "", embedding,
+  }));
+  const query = { from: () => query, select: () => query, eq: () => ({ data, error: null }) };
+  const found = await vectorSearch(query as unknown as UserSupabaseClient, "user", direction, {});
+  assert.deepEqual(found.map((row) => row.similarity), [1, 0]);
+  assert.equal(found[0].documentTitle, "示例");
 });
 
 test("builtin text processor accepts markdown and returns plain text", async () => {
